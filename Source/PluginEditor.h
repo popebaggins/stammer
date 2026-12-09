@@ -24,8 +24,14 @@ public:
 
     void drawLabel(juce::Graphics& g, juce::Label& label) override;
 
+    // The labels' lettering face (matching the STAMMER plaque), sized so its
+    // capitals are capHeight pixels tall.
+    juce::Font engravedFont(float capHeight) const;
+
 private:
-    juce::Image knobImage, thumbImage, plateImage;
+    juce::Image knobImage, thumbImage, plateImage, wornInk;
+    juce::Typeface::Ptr letteringTypeface;
+    float capHeightRatio = 0.7f;
 };
 
 class ReverseModeCAudioProcessorEditor : public juce::AudioProcessorEditor

@@ -3,11 +3,75 @@
 
 #include <BinaryData.h>
 
+namespace
+{
+// A tileable fill for engraved lettering: mostly solid dark ink, with soft
+// rubbed-through patches and fine pitting, so the letters age like the panel.
+juce::Image makeWornInk()
+{
+    constexpr int size = 128;
+    juce::Random rng(0x5741);
+
+    auto lattice = [&rng](int cells)
+    {
+        std::vector<float> values((size_t) (cells * cells));
+        for (auto& v : values)
+            v = rng.nextFloat();
+        return values;
+    };
+
+    // Bilinear value noise that wraps, so the texture tiles seamlessly.
+    auto noise = [](const std::vector<float>& values, int cells, float x, float y)
+    {
+        const auto x0 = (int) x, y0 = (int) y;
+        const auto fx = x - (float) x0, fy = y - (float) y0;
+        auto at = [&](int i, int j) { return values[(size_t) ((j % cells) * cells + (i % cells))]; };
+        const auto top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * fx;
+        const auto bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * fx;
+        return top + (bottom - top) * fy;
+    };
+
+    const auto patches = lattice(8), grain = lattice(32);
+    const juce::Colour ink(0xff24170b);
+    juce::Image image(juce::Image::ARGB, size, size, true);
+
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x)
+        {
+            const auto u = (float) x / (float) size, v = (float) y / (float) size;
+            const auto n = 0.65f * noise(patches, 8, u * 8.0f, v * 8.0f) + 0.35f * noise(grain, 32, u * 32.0f, v * 32.0f);
+            auto alpha = 1.0f - 0.55f * juce::jlimit(0.0f, 1.0f, (n - 0.55f) / 0.3f);
+
+            if (rng.nextFloat() < 0.05f)
+                alpha *= 0.35f;
+
+            image.setPixelAt(x, y, ink.withAlpha(alpha));
+        }
+
+    return image;
+}
+}
+
 SteampunkLookAndFeel::SteampunkLookAndFeel()
 {
     knobImage = juce::ImageCache::getFromMemory(BinaryData::knob_png, BinaryData::knob_pngSize);
     thumbImage = juce::ImageCache::getFromMemory(BinaryData::slider_thumb_png, BinaryData::slider_thumb_pngSize);
     plateImage = juce::ImageCache::getFromMemory(BinaryData::label_plate_png, BinaryData::label_plate_pngSize);
+    wornInk = makeWornInk();
+
+    letteringTypeface = juce::Typeface::createSystemTypefaceFor(BinaryData::SmytheRegular_ttf,
+                                                                 BinaryData::SmytheRegular_ttfSize);
+
+    juce::GlyphArrangement capital;
+    capital.addLineOfText(juce::Font(juce::FontOptions(letteringTypeface).withHeight(100.0f)), "H", 0.0f, 0.0f);
+    juce::Path capitalOutline;
+    capital.createPath(capitalOutline);
+    capHeightRatio = capitalOutline.getBounds().getHeight() / 100.0f;
+}
+
+juce::Font SteampunkLookAndFeel::engravedFont(float capHeight) const
+{
+    return juce::Font(juce::FontOptions(letteringTypeface).withHeight(capHeight / capHeightRatio));
 }
 
 void SteampunkLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -57,8 +121,8 @@ int SteampunkLookAndFeel::getSliderThumbRadius(juce::Slider& slider)
 
 void SteampunkLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
 {
-    // A worn brass plate inlaid in one of the panel's carved label slots, with
-    // the name engraved into it: a dark cut over a faint highlight on its lip.
+    // A worn brass plate seated in one of the panel's carved label slots, with
+    // the name engraved in capitals like the STAMMER plaque's lettering.
     const auto plate = label.getLocalBounds().toFloat();
     const auto radius = plate.getHeight() * 0.5f;
     juce::Path shape;
@@ -71,15 +135,24 @@ void SteampunkLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
 
     // The slot's rim shades the plate's edge, so it reads as set into the panel.
     g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.strokePath(shape, juce::PathStrokeType(1.5f));
+    g.strokePath(shape, juce::PathStrokeType(1.0f));
 
-    const auto textArea = plate.reduced(radius * 0.5f, 0.0f);
-    g.setFont(label.getFont());
-    g.setColour(juce::Colour(0x70f0d89a));
-    g.drawFittedText(label.getText(), textArea.translated(0.0f, 1.0f).toNearestInt(),
-                     juce::Justification::centred, 1, 0.8f);
-    g.setColour(juce::Colour(0xff24170b));
-    g.drawFittedText(label.getText(), textArea.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    juce::GlyphArrangement glyphs;
+    glyphs.addFittedText(label.getFont(), label.getText().toUpperCase(), plate.getX() + radius * 0.6f, plate.getY(),
+                         plate.getWidth() - radius * 1.2f, plate.getHeight(), juce::Justification::centred, 1, 0.75f);
+    juce::Path lettering;
+    glyphs.createPath(lettering);
+    // Centre the capitals themselves, not the font's ascent/descent box.
+    lettering.applyTransform(juce::AffineTransform::translation(
+        0.0f, plate.getCentreY() - lettering.getBounds().getCentreY()));
+
+    // The engraving's lit lower lip, then the cut itself in worn ink. The wear
+    // pattern is anchored to the editor so each plate shows a different patch.
+    g.setColour(juce::Colour(0x58f0d89a));
+    g.fillPath(lettering, juce::AffineTransform::translation(0.0f, 0.75f));
+    g.setFillType(juce::FillType(wornInk, juce::AffineTransform::scale(0.5f).translated(
+                                              (float) -label.getX(), (float) -label.getY())));
+    g.fillPath(lettering);
 }
 
 namespace
@@ -117,19 +190,16 @@ const juce::Rectangle<float> knobLabelSlots[] = { { 288.0f, 599.0f, 108.0f, 25.0
                                                   { 803.0f, 672.0f, 114.0f, 18.0f },
                                                   { 979.0f, 599.0f, 108.0f, 25.0f } };
 
-constexpr float knobLabelFontHeight = 18.0f;
-constexpr float sliderLabelFontHeight = 24.0f;
+// Plates sit just inside each slot's rim so a sliver of the carved recess
+// shows around them; lettering cap heights are a little over half the
+// smallest plate, so the five knob names share one size.
+constexpr float plateInset = 1.5f;
+constexpr float knobLabelCapHeight = 9.5f;
+constexpr float sliderLabelCapHeight = 17.0f;
 
 juce::Rectangle<int> toPanel(juce::Rectangle<float> artRect)
 {
     return (artRect * artToPanel).toNearestIntEdges();
-}
-
-void setUpLabel(juce::Label& label, const juce::String& text, float artFontHeight)
-{
-    label.setText(text, juce::dontSendNotification);
-    label.setFont(juce::FontOptions(juce::Font::getDefaultSerifFontName(), artFontHeight * artToPanel,
-                                    juce::Font::bold));
 }
 }
 
@@ -143,7 +213,8 @@ ReverseModeCAudioProcessorEditor::ReverseModeCAudioProcessorEditor(ReverseModeCA
     auto setUpKnob = [this](Knob& k, const juce::String& paramID, const juce::String& labelText)
     {
         addAndMakeVisible(k.slider);
-        setUpLabel(k.label, labelText, knobLabelFontHeight);
+        k.label.setText(labelText, juce::dontSendNotification);
+        k.label.setFont(lookAndFeel.engravedFont(knobLabelCapHeight * artToPanel));
         addAndMakeVisible(k.label);
         k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
             processor.apvts, paramID, k.slider);
@@ -158,7 +229,8 @@ ReverseModeCAudioProcessorEditor::ReverseModeCAudioProcessorEditor(ReverseModeCA
     auto setUpVerticalSlider = [this](VerticalSlider& s, const juce::String& paramID, const juce::String& labelText)
     {
         addAndMakeVisible(s.slider);
-        setUpLabel(s.label, labelText, sliderLabelFontHeight);
+        s.label.setText(labelText, juce::dontSendNotification);
+        s.label.setFont(lookAndFeel.engravedFont(sliderLabelCapHeight * artToPanel));
         addAndMakeVisible(s.label);
         s.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
             processor.apvts, paramID, s.slider);
@@ -201,14 +273,14 @@ void ReverseModeCAudioProcessorEditor::resized()
         const auto recess = juce::Rectangle<float>(knobRecessDiameter, knobRecessDiameter)
                                 .withCentre(knobRecessCentres[i]);
         knobs[i]->slider.setBounds(toPanel(recess));
-        knobs[i]->label.setBounds(toPanel(knobLabelSlots[i]));
+        knobs[i]->label.setBounds(toPanel(knobLabelSlots[i].reduced(plateInset)));
     }
 
     mixSlider.slider.setBounds(toPanel(leftSlot));
-    mixSlider.label.setBounds(toPanel(leftNameWindow));
+    mixSlider.label.setBounds(toPanel(leftNameWindow.reduced(plateInset)));
 
     balanceSlider.slider.setBounds(toPanel(rightSlot));
-    balanceSlider.label.setBounds(toPanel(rightNameWindow));
+    balanceSlider.label.setBounds(toPanel(rightNameWindow.reduced(plateInset)));
 
     auto toggleRow = getLocalBounds().removeFromBottom(toggleStripHeight).reduced(16, 6);
     modSyncButton.setBounds(toggleRow.removeFromLeft(toggleRow.getWidth() / 2));
