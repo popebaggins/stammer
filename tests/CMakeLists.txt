@@ -22,6 +22,7 @@ target_compile_definitions(reverse_mode_c_tests PRIVATE
 
 target_link_libraries(reverse_mode_c_tests PRIVATE
     Catch2::Catch2WithMain
+    ReverseModeCData
     juce::juce_audio_processors
     juce::juce_audio_utils
     juce::juce_recommended_config_flags

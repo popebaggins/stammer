@@ -41,6 +41,17 @@ target_sources(ReverseModeC
         Source/PluginEditor.cpp
         Source/PluginMain.cpp)
 
+# Editor artwork (steampunk control-panel background, knob and slider-thumb
+# graphics), embedded as BinaryData so the built plugin has no external file
+# dependency.
+juce_add_binary_data(ReverseModeCData
+    SOURCES
+        Resources/Images/background.jpg
+        Resources/Images/knob.png
+        Resources/Images/slider_thumb.png)
+
+target_link_libraries(ReverseModeC PRIVATE ReverseModeCData)
+
 target_compile_definitions(ReverseModeC
     PUBLIC
         JUCE_WEB_BROWSER=0

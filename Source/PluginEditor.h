@@ -5,30 +5,65 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+// Draws the rusted-brass/art-nouveau knob and slider-thumb artwork in place
+// of the default LookAndFeel_V4 controls, so the generated images sit
+// directly over the STAMMER panel's knob holes and slider wells.
+class SteampunkLookAndFeel : public juce::LookAndFeel_V4
+{
+public:
+    SteampunkLookAndFeel();
+
+    void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height, float sliderPosProportional,
+                           float rotaryStartAngle, float rotaryEndAngle, juce::Slider& slider) override;
+
+    void drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
+                           float minSliderPos, float maxSliderPos, juce::Slider::SliderStyle style,
+                           juce::Slider& slider) override;
+
+private:
+    juce::Image knobImage, thumbImage;
+};
+
 class ReverseModeCAudioProcessorEditor : public juce::AudioProcessorEditor
 {
 public:
     explicit ReverseModeCAudioProcessorEditor(ReverseModeCAudioProcessor&);
-    ~ReverseModeCAudioProcessorEditor() override = default;
+    ~ReverseModeCAudioProcessorEditor() override;
 
+    void paint(juce::Graphics&) override;
     void resized() override;
 
 private:
     ReverseModeCAudioProcessor& processor;
+    SteampunkLookAndFeel lookAndFeel;
+    juce::Image backgroundImage;
 
-    struct SliderWithAttachment
+    struct Knob
     {
-        juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
+        juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
         juce::Label label;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
 
-    SliderWithAttachment mixSlider, feedbackSlider, balanceSlider, filterSlider, modDepthSlider, modRateSlider;
+    struct VerticalSlider
+    {
+        juce::Slider slider { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
+        juce::Label label;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+    };
 
-    juce::ComboBox bufferLengthBox;
-    juce::Label bufferLengthLabel;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> bufferLengthAttachment;
+    // The panel has 5 round knob holes; these are the plugin's 5 real
+    // parameters best suited to a rotary control (the other two continuous
+    // parameters, Mix and Balance, are skinned as the panel's 2 vertical
+    // sliders instead).
+    Knob feedbackKnob, filterKnob, modDepthKnob, modRateKnob, bufferLengthKnob;
 
+    // The panel's 2 vertical slider wells.
+    VerticalSlider mixSlider, balanceSlider;
+
+    // Mod Sync and Bypass are plain boolean toggles with no dedicated art in
+    // the reference panel (it has holes only for 5 knobs + 2 sliders), so
+    // they stay as ordinary toggle buttons below the panel artwork.
     juce::ToggleButton modSyncButton { "Mod Sync" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> modSyncAttachment;
 
