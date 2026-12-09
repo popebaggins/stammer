@@ -48,7 +48,8 @@ juce_add_binary_data(ReverseModeCData
     SOURCES
         Resources/Images/background.jpg
         Resources/Images/knob.png
-        Resources/Images/slider_thumb.png)
+        Resources/Images/slider_thumb.png
+        Resources/Images/label_plate.png)
 
 target_link_libraries(ReverseModeC PRIVATE ReverseModeCData)
 

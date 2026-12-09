@@ -25,7 +25,7 @@ public:
     void drawLabel(juce::Graphics& g, juce::Label& label) override;
 
 private:
-    juce::Image knobImage, thumbImage;
+    juce::Image knobImage, thumbImage, plateImage;
 };
 
 class ReverseModeCAudioProcessorEditor : public juce::AudioProcessorEditor
