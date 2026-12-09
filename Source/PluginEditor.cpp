@@ -35,49 +35,85 @@ void SteampunkLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int
     if (thumbImage.isNull())
         return;
 
+    // Full slot width; getSliderThumbRadius() insets travel by half this
+    // height so the thumb's edges reach exactly the slot's top and bottom.
     auto thumbWidth = (float) width;
     auto thumbHeight = thumbWidth * ((float) thumbImage.getHeight() / (float) thumbImage.getWidth());
     auto thumbBounds = juce::Rectangle<float>(thumbWidth, thumbHeight)
                            .withCentre({ (float) x + (float) width * 0.5f, sliderPos });
     juce::ignoreUnused(y, height);
-    g.drawImage(thumbImage, thumbBounds, juce::RectanglePlacement::centred);
+    g.drawImage(thumbImage, thumbBounds, juce::RectanglePlacement::stretchToFit);
+}
+
+int SteampunkLookAndFeel::getSliderThumbRadius(juce::Slider& slider)
+{
+    if (slider.isVertical() && thumbImage.isValid())
+        return juce::roundToInt((float) slider.getWidth() * (float) thumbImage.getHeight()
+                                / (float) thumbImage.getWidth() * 0.5f);
+
+    return LookAndFeel_V4::getSliderThumbRadius(slider);
+}
+
+void SteampunkLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
+{
+    // A small nameplate in the style of the panel's own STAMMER plaque:
+    // parchment face, brass rim, dark-brown serif lettering.
+    const auto font = label.getFont();
+    const auto text = label.getText();
+    const auto plateWidth = juce::GlyphArrangement::getStringWidth(font, text) + 10.0f;
+    const auto plate = label.getLocalBounds().toFloat()
+                           .withSizeKeepingCentre(juce::jmin(plateWidth, (float) label.getWidth()),
+                                                  (float) label.getHeight())
+                           .reduced(0.5f);
+
+    g.setColour(juce::Colour(0xffd0c4a0));
+    g.fillRoundedRectangle(plate, 3.0f);
+    g.setColour(juce::Colour(0xff8a6a3a));
+    g.drawRoundedRectangle(plate, 3.0f, 1.0f);
+    g.setColour(juce::Colour(0xff4d3f30));
+    g.setFont(font);
+    g.drawText(text, plate, juce::Justification::centred, false);
 }
 
 namespace
 {
-// Layout is expressed in panel pixels at half the reference artwork's native
-// resolution (1376x768 -> 688x384), measured from Resources/Images/background.jpg.
+// All geometry below is in the background artwork's native pixels
+// (Resources/Images/background.jpg, 1376x768), measured by sampling edge
+// luminance across each recess, slot and name window; the editor draws the
+// artwork at half size, so it is scaled by artToPanel at layout time.
 constexpr int panelWidth = 688;
 constexpr int panelHeight = 384;
 constexpr int toggleStripHeight = 36;
+constexpr float artToPanel = (float) panelWidth / 1376.0f;
 
-constexpr int knobDiameter = 62;
-constexpr int knobCentreY = 260;
-constexpr int knobCentresX[] = { 165, 262, 357, 452, 547 };
+// Inner diameter of the dark recess inside each riveted bezel. The outer two
+// recesses sit higher than the inner three; centres are mirror-symmetric
+// about the artwork's centre line.
+constexpr float knobRecessDiameter = 94.0f;
+const juce::Point<float> knobRecessCentres[] = { { 342.0f, 536.0f }, { 514.0f, 602.0f }, { 688.0f, 616.0f },
+                                                 { 862.0f, 602.0f }, { 1034.0f, 536.0f } };
 
-constexpr int sliderWellWidth = 30;
-constexpr int sliderWellTop = 87;
-constexpr int sliderWellBottom = 277;
-constexpr int leftSliderCentreX = 86;
-constexpr int rightSliderCentreX = 602;
+// The dark vertical slots between the tick-mark scales.
+const juce::Rectangle<float> leftSlot { 143.0f, 163.0f, 54.0f, 392.0f };
+const juce::Rectangle<float> rightSlot { 1181.0f, 163.0f, 53.0f, 392.0f };
 
-juce::Rectangle<int> knobBounds(int centreX)
+// The empty oval windows above each slot, used as the sliders' nameplates.
+const juce::Rectangle<float> leftNameWindow { 99.0f, 89.0f, 129.0f, 39.0f };
+const juce::Rectangle<float> rightNameWindow { 1149.0f, 89.0f, 129.0f, 39.0f };
+
+constexpr float knobPlateGap = 6.0f;
+constexpr float knobPlateWidth = 160.0f;
+constexpr float plateHeight = 28.0f;
+
+juce::Rectangle<int> toPanel(juce::Rectangle<float> artRect)
 {
-    return juce::Rectangle<int>(knobDiameter, knobDiameter).withCentre({ centreX, knobCentreY });
-}
-
-juce::Rectangle<int> sliderWellBounds(int centreX)
-{
-    return juce::Rectangle<int>(sliderWellWidth, sliderWellBottom - sliderWellTop)
-        .withCentre({ centreX, (sliderWellTop + sliderWellBottom) / 2 });
+    return (artRect * artToPanel).toNearestIntEdges();
 }
 
 void setUpLabel(juce::Label& label, const juce::String& text)
 {
     label.setText(text, juce::dontSendNotification);
-    label.setJustificationType(juce::Justification::centred);
-    label.setColour(juce::Label::textColourId, juce::Colour(0xffd9c38a));
-    label.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    label.setFont(juce::FontOptions(juce::Font::getDefaultSerifFontName(), 11.0f, juce::Font::bold));
 }
 }
 
@@ -146,19 +182,21 @@ void ReverseModeCAudioProcessorEditor::resized()
     Knob* knobs[] = { &feedbackKnob, &filterKnob, &modDepthKnob, &modRateKnob, &bufferLengthKnob };
     for (size_t i = 0; i < std::size(knobs); ++i)
     {
-        auto bounds = knobBounds(knobCentresX[i]);
-        knobs[i]->slider.setBounds(bounds);
-        knobs[i]->label.setBounds(bounds.getX() - 14, bounds.getBottom() + 2, bounds.getWidth() + 28, 16);
+        const auto centre = knobRecessCentres[i];
+        const auto recess = juce::Rectangle<float>(knobRecessDiameter, knobRecessDiameter).withCentre(centre);
+        knobs[i]->slider.setBounds(toPanel(recess));
+        knobs[i]->label.setBounds(toPanel(juce::Rectangle<float>(knobPlateWidth, plateHeight)
+                                              .withCentre({ centre.x, recess.getBottom() + knobPlateGap
+                                                                          + plateHeight * 0.5f })));
     }
 
-    auto leftBounds = sliderWellBounds(leftSliderCentreX);
-    mixSlider.slider.setBounds(leftBounds);
-    mixSlider.label.setBounds(leftBounds.getX() - 20, leftBounds.getBottom() + 2, leftBounds.getWidth() + 40, 16);
+    mixSlider.slider.setBounds(toPanel(leftSlot));
+    mixSlider.label.setBounds(toPanel(leftNameWindow.withSizeKeepingCentre(leftNameWindow.getWidth() - 8.0f,
+                                                                           plateHeight)));
 
-    auto rightBounds = sliderWellBounds(rightSliderCentreX);
-    balanceSlider.slider.setBounds(rightBounds);
-    balanceSlider.label.setBounds(rightBounds.getX() - 20, rightBounds.getBottom() + 2, rightBounds.getWidth() + 40,
-                                   16);
+    balanceSlider.slider.setBounds(toPanel(rightSlot));
+    balanceSlider.label.setBounds(toPanel(rightNameWindow.withSizeKeepingCentre(rightNameWindow.getWidth() - 8.0f,
+                                                                                plateHeight)));
 
     auto toggleRow = getLocalBounds().removeFromBottom(toggleStripHeight).reduced(16, 6);
     modSyncButton.setBounds(toggleRow.removeFromLeft(toggleRow.getWidth() / 2));

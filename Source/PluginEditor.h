@@ -20,6 +20,10 @@ public:
                            float minSliderPos, float maxSliderPos, juce::Slider::SliderStyle style,
                            juce::Slider& slider) override;
 
+    int getSliderThumbRadius(juce::Slider& slider) override;
+
+    void drawLabel(juce::Graphics& g, juce::Label& label) override;
+
 private:
     juce::Image knobImage, thumbImage;
 };
